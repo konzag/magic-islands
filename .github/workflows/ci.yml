@@ -114,7 +114,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install Semgrep (pinned)
-        run: pip install 'semgrep==1.180.0' 'pyyaml==6.0.2'
+        run: pip install 'semgrep==1.180.0'
       - name: Fetch Semgrep rules (sha256 of the canonical rules, verified against .semgrep/rules.lock)
         run: |
           python3 .semgrep/rules.py selftest

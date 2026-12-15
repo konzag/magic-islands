@@ -12,8 +12,9 @@ The checksum is taken over the RULES, not over the downloaded bytes: semgrep.dev
 sometimes as JSON and sometimes as YAML (whichever form the CloudFront edge cached first; the cache ignores
 Accept and the query string), so a byte checksum flips without any rule changing (15/12/2026: 3be23ae... YAML
 and 4a43258c... JSON, identical 1074 rules). Canonical form: parse, sort the rules by id, JSON with sorted keys.
-JSON is parsed with the standard library; YAML needs PyYAML (preinstalled on the GitHub-hosted Ubuntu runner;
-`selftest` fails loudly if it is missing).
+JSON is parsed with the standard library; YAML with ruamel.yaml, which semgrep itself depends on (so it is there
+wherever semgrep is installed), else PyYAML. Duplicate keys are refused, and semgrep runs the canonical JSON that was
+hashed, never the raw download. `selftest` proves JSON = YAML and fails loudly if no YAML parser is installed.
 """
 
 import hashlib
@@ -60,9 +61,21 @@ def parse(data: bytes) -> dict:
     except ValueError:
         pass
     try:
+        from ruamel.yaml import YAML  # ships with semgrep (pip package and image)
+        from ruamel.yaml.constructor import DuplicateKeyError
+    except ImportError:
+        return _parse_pyyaml(data)
+    try:
+        return YAML(typ="safe", pure=True).load(data)  # safe: plain data only; duplicate keys raise
+    except DuplicateKeyError:
+        raise SystemExit("rule pack has a duplicate key; refusing it (parsers could disagree on which one wins)") from None
+
+
+def _parse_pyyaml(data: bytes) -> dict:
+    try:
         import yaml  # PyYAML
     except ImportError:
-        raise SystemExit("rule pack came as YAML but PyYAML is not installed (pip install pyyaml)") from None
+        raise SystemExit("rule pack came as YAML but neither ruamel.yaml nor PyYAML is installed") from None
 
     class StrictLoader(yaml.SafeLoader):
         pass

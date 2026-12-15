@@ -25,7 +25,7 @@ jobs:
           python-version: "3.11"
       - name: Recompute rule pack checksums
         run: |
-          pip install 'pyyaml==6.0.2'
+          pip install 'semgrep==1.180.0'  # brings ruamel.yaml, the YAML parser rules.py uses
           python3 .semgrep/rules.py selftest
           python3 .semgrep/rules.py update "$RUNNER_TEMP/semgrep-rules"
       - name: Open PR if the lock changed
