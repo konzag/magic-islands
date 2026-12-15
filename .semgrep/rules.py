@@ -47,26 +47,50 @@ def fetch(pack: str) -> bytes:
     raise SystemExit(f"download of semgrep.dev/c/{pack} failed: {last}")
 
 
+def _no_duplicates(pairs: list) -> dict:
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise SystemExit("rule pack has a duplicate key; refusing it (parsers could disagree on which one wins)")
+    return dict(pairs)
+
+
 def parse(data: bytes) -> dict:
     try:
-        return json.loads(data)
+        return json.loads(data, object_pairs_hook=_no_duplicates)
     except ValueError:
         pass
     try:
         import yaml  # PyYAML
     except ImportError:
         raise SystemExit("rule pack came as YAML but PyYAML is not installed (pip install pyyaml)") from None
-    return yaml.safe_load(data)
+
+    class StrictLoader(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node):
+        loader.flatten_mapping(node)
+        return _no_duplicates(loader.construct_pairs(node, deep=True))
+
+    StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    loader = StrictLoader(data)  # SafeLoader subclass: plain data only, no Python object tags
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
 
 
-def checksum(data: bytes) -> str:
+def canonical(data: bytes) -> bytes:
+    """The checked form: semgrep runs exactly these bytes, never the raw download (no parser differential)."""
     doc = parse(data)
     rules = doc.get("rules") if isinstance(doc, dict) else None
     if not isinstance(rules, list) or not rules:
         raise SystemExit("rule pack has no 'rules' list")
     rules = sorted(rules, key=lambda r: str(r.get("id", "")))
-    canon = json.dumps({"rules": rules}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+    return json.dumps({"rules": rules}, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def checksum(data: bytes) -> str:
+    return hashlib.sha256(canonical(data)).hexdigest()
 
 
 def selftest() -> int:
@@ -81,7 +105,15 @@ def selftest() -> int:
     if one != two or one == three:
         print(f"::error::rules.py selftest failed: json {one[:12]} yaml {two[:12]} changed-rule {three[:12]}")
         return 1
-    print(f"selftest ok: JSON and YAML form give {one[:12]}, a changed rule gives {three[:12]}")
+    for dup in (as_json.replace(b'"message":"m"}', b'"message":"m","pattern":"bar(...)"}'),
+                as_yaml + b"  pattern: bar(...)\n"):
+        try:
+            canonical(dup)
+        except SystemExit:
+            continue
+        print("::error::rules.py selftest failed: a duplicate key was accepted")
+        return 1
+    print(f"selftest ok: JSON and YAML form give {one[:12]}, a changed rule gives {three[:12]}, duplicate keys refused")
     return 0
 
 
@@ -103,9 +135,10 @@ def main() -> int:
             result.append(line)
             continue
         pack, want, stamp = parts[0], parts[1], parts[2]
-        data = fetch(pack)
-        (out / (pack.replace("/", "-") + ".yml")).write_bytes(data)  # JSON is valid YAML for semgrep
-        got = checksum(data)
+        canon = canonical(fetch(pack))
+        # Semgrep reads the canonical JSON that was hashed (JSON is valid YAML), not the downloaded bytes.
+        (out / (pack.replace("/", "-") + ".yml")).write_bytes(canon)
+        got = hashlib.sha256(canon).hexdigest()
         if mode == "update":
             if got != want:
                 print(f"changed: {pack} {want[:12]} -> {got[:12]}")
