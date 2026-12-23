@@ -1,7 +1,9 @@
 name: Auto-merge
 
-# Option B (GitHub Free, no branch protection): after CI succeeds, merge green PRs into `staging` through
-# the API and keep a "staging -> main" release PR open for the owner's one-click GO.
+# After CI succeeds, merge green PRs into `staging` through the API and keep a "staging -> main" release PR open
+# for the owner's one-click GO. The merge and the release PR use the token of the GitHub App konzag-games-ci
+# (environment release-bot), so the merge commit is a normal push: CI, Security and CodeQL start on it, and the
+# ruleset sees push-event checks. GITHUB_TOKEN is read-only here (check-runs / commit statuses).
 # Logic + rules: .github/scripts/automerge.sh. workflow_run always uses the copy on the default branch (main).
 on:
   workflow_run:
@@ -9,10 +11,8 @@ on:
     types: [completed]
 
 permissions:
-  contents: write        # merge PRs
-  pull-requests: write   # create the release PR
-  actions: write         # dispatch CI + Security + CodeQL on staging after a merge
-  checks: read
+  contents: read         # actions/checkout; a permissions block without contents = no read at all
+  checks: read           # GITHUB_TOKEN reads check-runs and commit statuses only; writes use the App token
   statuses: read
 
 concurrency:
@@ -22,15 +22,27 @@ concurrency:
 jobs:
   automerge:
     if: github.event.workflow_run.conclusion == 'success'
+    # GitHub-hosted only: this job holds a write token.
     runs-on: ubuntu-latest
+    environment: release-bot   # holds GAMES_CI_APP_KEY / GAMES_CI_APP_ID; deployable from main only
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.GAMES_CI_APP_ID }}
+          private-key: ${{ secrets.GAMES_CI_APP_KEY }}
+          repositories: magic-islands
+          permission-contents: write
+          permission-pull-requests: write
       - name: Merge green PRs / open release PR
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_READ_TOKEN: ${{ github.token }}   # reads of check-runs / statuses only (the App has neither permission)
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
