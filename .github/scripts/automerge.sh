@@ -1,28 +1,33 @@
 #!/usr/bin/env bash
 # Option B "one-touch delivery" without branch protection (GitHub Free, private repo).
 # Called by .github/workflows/automerge.yml after a successful CI run, with:
-#   REPO=owner/name  SHA=<CI head sha>  BRANCH=<CI head branch>  GH_TOKEN=<workflow token>
+#   REPO=owner/name  SHA=<CI head sha>  BRANCH=<CI head branch>  GH_TOKEN=<GitHub App token: merge, PR create/edit>
+#   GH_READ_TOKEN=<optional read-only GITHUB_TOKEN for check-runs / commit statuses, which the App lacks>
 #
 # 1. Open PRs into `staging` whose head is SHA are merged through the API, but only when EVERY check run
-#    and commit status on SHA is green (dependabot major bumps are left for a human). After a merge, CI, Security
-#    and CodeQL are dispatched on `staging` (merges made with GITHUB_TOKEN do not trigger push workflows), so the
-#    staging commit gets its own results (tests/automerge-script.spec.ts).
+#    and commit status on SHA is green (dependabot major bumps are left for a human). The merge is made with
+#    the GitHub App token, so it is a normal push to staging: ci.yml, security.yml and codeql.yml run on it by
+#    themselves (no workflow_dispatch any more; tests/automerge-script.spec.ts).
 # 2. After a merge into staging (or green CI on a staging push), make sure a "staging -> main" release PR exists. Merging it is the
 #    owner's one click (GO); nothing here ever merges into main. Its body carries release notes grouped from the
 #    conventional-commit subjects in main...staging, refreshed whenever staging moves.
 set -euo pipefail
 
+read_gh() {  # reads of check-runs / commit statuses: the App has neither permission, so use the read token if given
+  GH_TOKEN="${GH_READ_TOKEN:-$GH_TOKEN}" gh "$@"
+}
+
 all_green() {
   local sha=$1 bad state total
   # check runs (all workflows/jobs): completed and success/skipped/neutral
-  bad=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --paginate \
+  bad=$(read_gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --paginate \
     --jq '.check_runs[] | select(.status != "completed" or (.conclusion | IN("success","skipped","neutral") | not)) | .name')
   if [[ -n "$bad" ]]; then
     echo "not green on ${sha:0:7}: ${bad//$'\n'/, }"
     return 1
   fi
   # commit statuses (e.g. app-gate posted by infra): success, or none at all
-  read -r state total < <(gh api "repos/$REPO/commits/$sha/status" --jq '"\(.state) \(.total_count)"')
+  read -r state total < <(read_gh api "repos/$REPO/commits/$sha/status" --jq '"\(.state) \(.total_count)"')
   if [[ "$total" != "0" && "$state" != "success" ]]; then
     echo "commit status on ${sha:0:7} is $state"
     return 1
@@ -92,22 +97,8 @@ main() {
     --jq ".[] | select(.headRefOid == \"$SHA\" and (.isDraft | not)) | [.number, .author.login, .title] | @tsv")
 
   if [[ $merged == 1 ]]; then
-    # All three runs are dispatched even if one dispatch fails; a failed dispatch fails the job after the release PR.
-    # They are the only CI/Security/CodeQL results the staging commit (= the release PR head) gets: the workflows
-    # do not run on PRs into main (a pull_request run of the bot's release PR waits in action_required).
-    local wf dispatch_failed=0
-    for wf in ci.yml security.yml codeql.yml; do
-      if gh workflow run "$wf" -R "$REPO" --ref staging; then
-        echo "dispatched $wf on staging"
-      else
-        echo "::error::dispatch of $wf on staging failed: the new staging commit has no $wf run"
-        dispatch_failed=1
-      fi
-    done
-    # The dispatched runs were started with GITHUB_TOKEN, so their completion does NOT fire workflow_run again:
-    # open the release PR now.
+    # The App-token merge is a normal push to staging: ci.yml, security.yml and codeql.yml start by themselves.
     ensure_release_pr
-    return "$dispatch_failed"
   elif [[ "$BRANCH" == "staging" ]] && all_green "$SHA"; then
     ensure_release_pr
   fi
