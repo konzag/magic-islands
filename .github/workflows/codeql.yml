@@ -5,8 +5,8 @@ name: CodeQL
 # Public repo: GitHub-hosted runner only, never the homelab runner. No build step (buildless extraction).
 on:
   # PRs into staging only (owner option (a), 2026-11-16): the release PR staging -> main is opened/moved with
-  # GITHUB_TOKEN, and GitHub holds its pull_request runs in action_required. Its head = the staging head, which
-  # gets this workflow from automerge.sh's dispatch (tests/automerge-script.spec.ts).
+  # the bot token, and GitHub holds its pull_request runs in action_required. Its head = the staging head, which
+  # gets this workflow from the push to staging (the App-token merge in automerge.sh is a normal push).
   pull_request:
     branches: [staging]
   push:

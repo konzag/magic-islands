@@ -6,8 +6,9 @@ import { dirname, join } from 'node:path';
 // Owner decision D21: the ruleset `ci-required` requires the checks `test` and `gitleaks` on every PR into staging.
 // Those checks exist on a PR only when CI runs on `pull_request`. Since owner option (a) (2026-11-16) main has no
 // required checks and CI does NOT run on PRs into main: the release PR (staging -> main) is opened and moved with
-// GITHUB_TOKEN, and GitHub holds such pull_request runs in `action_required` until someone clicks «Approve workflows
-// to run». The release PR head is the staging head, which gets CI/Security/CodeQL from automerge.sh's dispatch.
+// the bot token, and GitHub holds such pull_request runs in `action_required` until someone clicks «Approve workflows
+// to run». The release PR head is the staging head, which gets CI/Security/CodeQL from the push to staging (the
+// App-token merge in automerge.sh is a normal push; no dispatch).
 // This file check fails when ci.yml loses the pull_request trigger for staging, runs it on PRs into main again,
 // runs push CI on feature branches again (a second run of every PR commit), renames or conditions a required job,
 // or puts a `${{ }}` expression inside a run: script.
