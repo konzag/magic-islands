@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- fix(automerge) (Chat 1 2026-12-30 19:55, as homelab-dashboard #186): a Dependabot group PR (no "from X to Y" in its
+  title) merges only when the version table of its body reads and has no major or 0.x minor move; a title without
+  "with N update(s)", an unreadable body, table or version, or a row count other than N leaves it for a human. A
+  "from X to Y" title with a 0.x minor move (0.56.0 → 0.58.0) is left for a human too. `tests/automerge-script.spec.ts`
+  gets the same cases as the dashboard's pytest.
 - fix (a11y): the dialog ▶ `#dlg-next` has its own I18N key `nextName` («Συνέχεια» / «Continue»). Since #62 it took
   the text key `next` («Συνέχεια ▶»), so its accessible name had the arrow and acceptance MI-24 failed (nightly
   26/11). Visible text stays ▶. Test: tests/lang.spec.ts «the dialog ▶ is named…» (red on the old index.html).
