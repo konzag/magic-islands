@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- ci(semgrep): SEMGREP-RULE-IDS (Chat 1 2026-12-31 13:40, as espa-radar #115 / invoices-app #250): `.semgrep/rules.ids` keeps the rule id + severity of every rule of the pinned pack (`<pack> <id> <severity>`, sorted; p/default 1074), ids only, no rule text (Semgrep Rules License). `rules.py update` writes it next to `rules.lock`, so the next upstream change shows in the update PR as added / removed / re-graded rules instead of one opaque checksum; `rules.py verify` refuses a `rules.ids` that does not match the pinned pack; `selftest` checks the list (`rules.py` change = invoices-app #250). `semgrep-rules-update.yml` adds `rules.ids` as a second file of its one signed `createCommitOnBranch` commit, read with `jq --rawfile`: as an argument its base64 (~134 KB) is over the kernel's 128 KiB limit for one argument and jq fails with «Argument list too long» (tried in WSL).
 - fix(automerge) (Chat 1 2026-12-30 19:55, as homelab-dashboard #186): a Dependabot group PR (no "from X to Y" in its
   title) merges only when the version table of its body reads and has no major or 0.x minor move; a title without
   "with N update(s)", an unreadable body, table or version, or a row count other than N leaves it for a human. A
